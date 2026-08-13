@@ -39,6 +39,52 @@ const WEATHER_CODES = {
   99: { text: "Trovoada com granizo forte", category: "storm" },
 };
 
+const REQUEST_HISTORY = [];
+const MAX_REQUESTS_PER_MINUTE = 5;
+
+function validateCityName(city) {
+  const trimmed = String(city ?? "").trim();
+  if (!trimmed) {
+    throw new Error("Informe o nome da cidade.");
+  }
+  return trimmed;
+}
+
+function enforceRequestLimit() {
+  const now = Date.now();
+  while (REQUEST_HISTORY.length && now - REQUEST_HISTORY[0] > 60000) {
+    REQUEST_HISTORY.shift();
+  }
+
+  if (REQUEST_HISTORY.length >= MAX_REQUESTS_PER_MINUTE) {
+    throw new Error("Limite de requisições excedido. Tente novamente em instantes.");
+  }
+
+  REQUEST_HISTORY.push(now);
+}
+
+async function fetchJsonWithTimeout(url, timeoutMs = 5000) {
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = controller
+    ? setTimeout(() => controller.abort(), timeoutMs)
+    : null;
+
+  try {
+    const response = await fetch(url, controller ? { signal: controller.signal } : undefined);
+    if (!response.ok) {
+      throw new Error("Falha ao consultar a API.");
+    }
+    return await response.json();
+  } catch (error) {
+    if (error && error.name === "AbortError") {
+      throw new Error("Tempo limite excedido ao consultar a API.");
+    }
+    throw error;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 const ICONS = {
   clear: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.4M12 19.1v2.4M4.2 4.2l1.7 1.7M18.1 18.1l1.7 1.7M2.5 12h2.4M19.1 12h2.4M4.2 19.8l1.7-1.7M18.1 5.9l1.7-1.7" stroke-linecap="round"/></svg>`,
   cloud: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M7.5 18.5h9a4 4 0 0 0 .6-7.95 5.5 5.5 0 0 0-10.6 1.9A3.75 3.75 0 0 0 7.5 18.5Z" stroke-linejoin="round"/></svg>`,
@@ -47,48 +93,53 @@ const ICONS = {
   storm: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M7 12.5h8.5a3.75 3.75 0 0 0 .5-7.47 5 5 0 0 0-9.6 1.8A3.5 3.5 0 0 0 7 12.5Z" stroke-linejoin="round"/><path d="m13 13.5-2.6 4h2.2l-1.6 3.5 3.8-4.7h-2.2l1.4-2.8Z" stroke-linejoin="round" fill="currentColor" stroke="none"/></svg>`,
 };
 
-const form = document.getElementById("lookupForm");
-const cityInput = document.getElementById("cityInput");
-const submitBtn = document.getElementById("lookupSubmit");
-const hint = document.getElementById("lookupHint");
-const statusEl = document.getElementById("status");
-const ticket = document.getElementById("ticket");
-const skyStrip = document.getElementById("skyStrip");
-const skyField = skyStrip.querySelector(".sky-strip__field");
+if (typeof document !== "undefined") {
+  const form = document.getElementById("lookupForm");
+  const cityInput = document.getElementById("cityInput");
+  const submitBtn = document.getElementById("lookupSubmit");
+  const hint = document.getElementById("lookupHint");
+  const statusEl = document.getElementById("status");
+  const ticket = document.getElementById("ticket");
+  const skyStrip = document.getElementById("skyStrip");
+  const skyField = skyStrip ? skyStrip.querySelector(".sky-strip__field") : null;
 
-form.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const city = cityInput.value.trim();
-  if (!city) return;
+  if (form && cityInput && submitBtn && hint && statusEl && ticket && skyStrip && skyField) {
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const city = cityInput.value.trim();
+      if (!city) return;
 
-  setLoading(true);
-  setStatus("");
+      setLoading(true);
+      setStatus("");
 
-  try {
-    const place = await geocodeCity(city);
-    const weather = await fetchWeather(place.latitude, place.longitude);
-    renderResult(place, weather);
-  } catch (err) {
-    ticket.hidden = true;
-    setStatus(err.message || "Não foi possível obter a previsão. Tente novamente.", "error");
-    applySkyState("idle");
-  } finally {
-    setLoading(false);
+      try {
+        const place = await geocodeCity(city);
+        const weather = await fetchWeather(place.latitude, place.longitude);
+        renderResult(place, weather);
+      } catch (err) {
+        ticket.hidden = true;
+        setStatus(err.message || "Não foi possível obter a previsão. Tente novamente.", "error");
+        applySkyState("idle");
+      } finally {
+        setLoading(false);
+      }
+    });
   }
-});
+}
 
 /**
  * Converte um nome de cidade em coordenadas usando a API de
  * geocodificação da Open-Meteo.
  */
 async function geocodeCity(city) {
-  const url = `${GEOCODE_URL}?name=${encodeURIComponent(city)}&count=1&language=pt&format=json`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error("Falha ao buscar a cidade.");
+  const normalizedCity = validateCityName(city);
+  enforceRequestLimit();
 
-  const data = await res.json();
+  const url = `${GEOCODE_URL}?name=${encodeURIComponent(normalizedCity)}&count=1&language=pt&format=json`;
+  const data = await fetchJsonWithTimeout(url);
+
   if (!data.results || data.results.length === 0) {
-    throw new Error(`Nenhuma cidade encontrada para "${city}".`);
+    throw new Error(`Nenhuma cidade encontrada para "${normalizedCity}".`);
   }
 
   const result = data.results[0];
@@ -106,6 +157,8 @@ async function geocodeCity(city) {
  * Consulta as condições atuais na API de previsão da Open-Meteo.
  */
 async function fetchWeather(latitude, longitude) {
+  enforceRequestLimit();
+
   const params = new URLSearchParams({
     latitude,
     longitude,
@@ -113,13 +166,29 @@ async function fetchWeather(latitude, longitude) {
     timezone: "auto",
   });
 
-  const res = await fetch(`${FORECAST_URL}?${params.toString()}`);
-  if (!res.ok) throw new Error("Falha ao buscar os dados climáticos.");
+  const url = `${FORECAST_URL}?${params.toString()}`;
+  const data = await fetchJsonWithTimeout(url);
 
-  const data = await res.json();
-  if (!data.current) throw new Error("A API não retornou dados atuais.");
+  if (!data || !data.current) {
+    throw new Error("A API não retornou dados atuais.");
+  }
 
   return data.current;
+}
+
+function getUiElements() {
+  if (typeof document === "undefined") {
+    return {};
+  }
+
+  return {
+    ticket: document.getElementById("ticket"),
+    hint: document.getElementById("lookupHint"),
+    statusEl: document.getElementById("status"),
+    skyStrip: document.getElementById("skyStrip"),
+    skyField: document.getElementById("skyStrip")?.querySelector(".sky-strip__field"),
+    submitBtn: document.getElementById("lookupSubmit"),
+  };
 }
 
 function renderResult(place, current) {
@@ -141,16 +210,18 @@ function renderResult(place, current) {
     minute: "2-digit",
   })}`;
 
-  ticket.hidden = false;
-  hint.textContent = "consulta concluída — busque outra cidade quando quiser";
+  const { ticket, hint } = getUiElements();
+  if (ticket) ticket.hidden = false;
+  if (hint) hint.textContent = "consulta concluída — busque outra cidade quando quiser";
   applySkyState(codeInfo.category);
 }
 
 function applySkyState(category) {
-  skyStrip.dataset.state = category;
-  skyField.innerHTML = "";
+  const { skyStrip, skyField } = getUiElements();
+  if (skyStrip) skyStrip.dataset.state = category;
+  if (skyField) skyField.innerHTML = "";
 
-  if (category === "rain") {
+  if (category === "rain" && skyField && typeof document !== "undefined") {
     for (let i = 0; i < 26; i++) {
       const drop = document.createElement("span");
       drop.className = "drop";
@@ -161,7 +232,7 @@ function applySkyState(category) {
     }
   }
 
-  if (category === "snow") {
+  if (category === "snow" && skyField && typeof document !== "undefined") {
     for (let i = 0; i < 22; i++) {
       const flake = document.createElement("span");
       flake.className = "flake";
@@ -174,12 +245,20 @@ function applySkyState(category) {
 }
 
 function setLoading(isLoading) {
-  submitBtn.disabled = isLoading;
-  submitBtn.querySelector("span").textContent = isLoading ? "consultando…" : "consultar";
-  hint.textContent = isLoading ? "consultando a estação…" : hint.textContent;
+  const { submitBtn, hint } = getUiElements();
+  if (submitBtn) {
+    submitBtn.disabled = isLoading;
+    const label = submitBtn.querySelector("span");
+    if (label) label.textContent = isLoading ? "consultando…" : "consultar";
+  }
+  if (hint) {
+    hint.textContent = isLoading ? "consultando a estação…" : hint.textContent;
+  }
 }
 
 function setStatus(message, tone) {
+  const { statusEl } = getUiElements();
+  if (!statusEl) return;
   statusEl.textContent = message;
   if (tone) {
     statusEl.dataset.tone = tone;
@@ -187,3 +266,19 @@ function setStatus(message, tone) {
     delete statusEl.dataset.tone;
   }
 }
+
+module.exports = {
+  GEOCODE_URL,
+  FORECAST_URL,
+  WEATHER_CODES,
+  ICONS,
+  validateCityName,
+  enforceRequestLimit,
+  fetchJsonWithTimeout,
+  geocodeCity,
+  fetchWeather,
+  renderResult,
+  applySkyState,
+  setLoading,
+  setStatus,
+};
