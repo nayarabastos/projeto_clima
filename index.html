@@ -51,6 +51,8 @@
       <p class="lookup__hint" id="lookupHint">digite o nome de uma cidade e pressione consultar</p>
     </form>
 
+    <!-- Compare UI removed -->
+
     <section class="ticket" id="ticket" hidden>
 
       <div class="ticket__top">
@@ -82,10 +84,30 @@
           <dd id="wind">—</dd>
         </div>
         <div class="ticket__field">
+          <dt>precipitação</dt>
+          <dd id="precipitation">—</dd>
+        <div class="ticket__stats" id="ticketStats">
+          <div class="stat-card" id="statFeels">
+            <div class="stat-label">Sensação</div>
+            <div class="stat-value" id="feelsCard">—</div>
+          </div>
+          <div class="stat-card" id="statHumidity">
+            <div class="stat-label">Umidade</div>
+            <div class="stat-value" id="humidityCard">—</div>
+          </div>
+          <div class="stat-card" id="statWind">
+            <div class="stat-label">Vento</div>
+            <div class="stat-value" id="windCard">—</div>
+          </div>
+        </div>
+        </div>
+        <div class="ticket__field">
           <dt>coordenadas</dt>
           <dd id="coords">—</dd>
         </div>
       </dl>
+
+      <div id="forecastContainer" class="forecast" aria-live="polite"></div>
 
       <p class="ticket__timestamp" id="timestamp">—</p>
     </section>

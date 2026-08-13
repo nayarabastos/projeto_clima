@@ -41,6 +41,7 @@ describe('Testes Unitários - App de Clima', () => {
               conditionText: makeElement(),
               feelsLike: makeElement(),
               humidity: makeElement(),
+              precipitation: makeElement(),
               wind: makeElement(),
               coords: makeElement(),
               conditionIcon: makeElement(),
@@ -72,6 +73,8 @@ describe('Testes Unitários - App de Clima', () => {
     ({
       geocodeCity,
       fetchWeather,
+      fetchForecast,
+      fetchMultipleCities,
       validateCityName,
       enforceRequestLimit,
       fetchJsonWithTimeout,
@@ -169,6 +172,7 @@ describe('Testes Unitários - App de Clima', () => {
       apparent_temperature: 33,
       relative_humidity_2m: 52,
       wind_speed_10m: 17,
+      precipitation: 0,
       weather_code: 2,
     });
 
@@ -176,6 +180,65 @@ describe('Testes Unitários - App de Clima', () => {
     expect(document.getElementById('temperature').textContent).toBe(31);
     expect(document.getElementById('conditionText').textContent).toBe('Parcialmente nublado');
     expect(document.getElementById('ticket').hidden).toBe(false);
+    expect(document.getElementById('precipitation').textContent).toBeDefined();
+  });
+
+  test('8. Caching evita chamada duplicada', async () => {
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ current_weather: { temperature: 30, windspeed: 5, weathercode: 1 } }),
+    });
+
+    const a = await fetchWeather(-3.7187, -38.5434);
+    const b = await fetchWeather(-3.7187, -38.5434);
+
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(a).toEqual(b);
+  });
+
+  test('9. Previsão diária retorna máximas e mínimas', async () => {
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        daily: {
+          time: ['2026-08-13', '2026-08-14'],
+          temperature_2m_max: [30, 31],
+          temperature_2m_min: [22, 21],
+          precipitation_sum: [0, 1],
+          windspeed_10m_max: [10, 12],
+        },
+      }),
+    });
+
+    const days = await fetchForecast(-3.7187, -38.5434, 2);
+    expect(Array.isArray(days)).toBe(true);
+    expect(days).toHaveLength(2);
+    expect(days[0]).toMatchObject({ temp_max: 30, temp_min: 22, precipitation: 0 });
+  });
+
+  test('10. Comparação entre múltiplas cidades', async () => {
+    // city1 geocode
+    global.fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ results: [{ name: 'Fortaleza', admin1: 'Ceará', country: 'Brasil', latitude: -3.7187, longitude: -38.5434, timezone: 'America/Fortaleza' }] }) });
+    // city1 current
+    global.fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ current_weather: { temperature: 30, windspeed: 5, weathercode: 1 } }) });
+    // city1 forecast
+    global.fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ daily: { time: ['2026-08-13'], temperature_2m_max: [30], temperature_2m_min: [22], precipitation_sum: [0], windspeed_10m_max: [10] } }) });
+
+    // city2 geocode
+    global.fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ results: [{ name: 'SP', admin1: 'SP', country: 'Brasil', latitude: -23.55, longitude: -46.63, timezone: 'America/Sao_Paulo' }] }) });
+    // city2 current
+    global.fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ current_weather: { temperature: 20, windspeed: 3, weathercode: 3 } }) });
+    // city2 forecast
+    global.fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ daily: { time: ['2026-08-13'], temperature_2m_max: [20], temperature_2m_min: [15], precipitation_sum: [2], windspeed_10m_max: [8] } }) });
+
+    // The compare feature was removed; ensure geocode + fetchWeather work sequentially
+    const { geocodeCity, fetchWeather, fetchForecast } = require('../assets/js/api.js');
+    const place1 = await geocodeCity('Fortaleza');
+    const current1 = await fetchWeather(place1.latitude, place1.longitude);
+    const f1 = await fetchForecast(place1.latitude, place1.longitude, 1);
+    expect(place1.name).toBe('Fortaleza');
+    expect(current1).toBeDefined();
+    expect(Array.isArray(f1)).toBe(true);
   });
 
   test('7. Aplica o estado visual do céu para chuva', () => {

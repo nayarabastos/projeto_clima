@@ -272,6 +272,8 @@ body {
   color: var(--ink-500);
 }
 
+/* Compare UI removed */
+
 /* ---------------- result ticket ---------------- */
 .ticket {
   margin-top: 20px;
@@ -407,3 +409,74 @@ body {
 @media (max-width: 380px) {
   .ticket__temp { font-size: 76px; }
 }
+
+/* Forecast container and cards */
+.forecast {
+  margin-top: 18px;
+}
+.forecast__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+}
+.forecast__card {
+  background: var(--paper);
+  border: 1px solid var(--panel-line);
+  padding: 12px;
+  border-radius: 8px;
+  box-shadow: 0 6px 18px rgba(0,0,0,0.06);
+  font-size: 14px;
+}
+.forecast__card .forecast__icon { width:48px; height:48px; display:flex; align-items:center; justify-content:center; color:var(--ink-700); }
+.forecast__card svg { width:40px; height:40px; }
+.forecast__day { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.forecast__label { flex:1; }
+.forecast__temps { text-align:right; width:64px; }
+.forecast__max { font-weight:700; color:var(--ink-900); font-size:18px; }
+.forecast__min { font-size:13px; color:var(--ink-500); }
+.forecast__day { display:flex; justify-content:space-between; align-items:center; }
+.forecast__weekday { font-weight:600; color:var(--ink-700); }
+.forecast__date { font-size:12px; color:var(--ink-500); }
+.forecast__temps { text-align:right; }
+.forecast__max { font-weight:700; color:var(--ink-900); }
+.forecast__min { font-size:13px; color:var(--ink-500); }
+.forecast__meta { margin-top:8px; display:flex; gap:10px; justify-content:space-between; font-size:12px; color:var(--ink-500); }
+
+@media (min-width: 760px) {
+  .station { max-width: 760px; }
+  .forecast__list { grid-template-columns: repeat( auto-fit, minmax(220px, 1fr) ); }
+}
+
+@media (max-width: 480px) {
+  .ticket__temp { font-size:72px; }
+  .forecast__card .forecast__icon { width:40px; height:40px; }
+  .forecast__card svg { width:32px; height:32px; }
+}
+
+/* Comparison table (removed) */
+.compare__table { display:none; }
+.compare__meta { display:none; }
+
+/* Ticket stat cards (umidade/vento/sensação) */
+.ticket__stats {
+  display:flex;
+  gap:12px;
+  margin-top:14px;
+}
+.stat-card {
+  background: linear-gradient(180deg,#fff,#f7f7f7);
+  border:1px solid var(--panel-line);
+  border-radius:10px;
+  padding:10px;
+  flex:1;
+  text-align:center;
+  box-shadow: 0 8px 18px rgba(0,0,0,0.06);
+}
+.stat-label { font-family:var(--font-mono); font-size:11px; color:var(--ink-500); text-transform:uppercase; }
+.stat-value { margin-top:6px; font-weight:700; font-size:18px; color:var(--ink-900); }
+
+/* Forecast highlight box for max/min */
+.forecast__highlight { display:flex; gap:8px; justify-content:center; margin:10px 0; }
+.forecast__highlight .box { background: linear-gradient(180deg,#ffd97a,#ffd24a); padding:10px 14px; border-radius:8px; box-shadow:0 6px 14px rgba(0,0,0,0.08); }
+.forecast__highlight .max { font-weight:700; font-size:20px; }
+.forecast__highlight .min { font-weight:600; font-size:16px; color:var(--ink-500); }

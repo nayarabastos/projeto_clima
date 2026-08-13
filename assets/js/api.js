@@ -52,6 +52,47 @@ const WEATHER_CODES = {
 const REQUEST_HISTORY = [];
 const MAX_REQUESTS_PER_MINUTE = 5;
 let lastHintText = "digite o nome de uma cidade e pressione consultar";
+const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutos
+const inMemoryStore = new Map();
+
+function getStorage() {
+  try {
+    if (typeof localStorage !== 'undefined' && localStorage) return localStorage;
+  } catch (e) {
+    // localStorage não disponível (ambiente de testes)
+  }
+  return null;
+}
+
+function saveCache(key, value) {
+  const entry = { ts: Date.now(), value };
+  const storage = getStorage();
+  try {
+    if (storage) {
+      storage.setItem(key, JSON.stringify(entry));
+    } else {
+      inMemoryStore.set(key, JSON.stringify(entry));
+    }
+  } catch (e) {
+    inMemoryStore.set(key, JSON.stringify(entry));
+  }
+}
+
+function loadCache(key) {
+  const storage = getStorage();
+  try {
+    const raw = storage ? storage.getItem(key) : inMemoryStore.get(key);
+    if (!raw) return null;
+    return JSON.parse(raw);
+  } catch (e) {
+    return null;
+  }
+}
+
+function isFresh(entry, ttl = CACHE_TTL_MS) {
+  if (!entry || !entry.ts) return false;
+  return Date.now() - entry.ts <= ttl;
+}
 
 function safeNumber(value, fallback = 0) {
   const number = Number(value);
@@ -155,6 +196,13 @@ if (typeof document !== "undefined") {
   const form = document.getElementById("lookupForm");
   const cityInput = document.getElementById("cityInput");
   const submitBtn = document.getElementById("lookupSubmit");
+  // Compare UI elements
+  const compareSection = document.getElementById('compareSection');
+  const compareInput = document.getElementById('compareInput');
+  const compareAdd = document.getElementById('compareAdd');
+  const compareList = document.getElementById('compareList');
+  const compareRun = document.getElementById('compareRun');
+  const compareClear = document.getElementById('compareClear');
   const hint = document.getElementById("lookupHint");
   const statusEl = document.getElementById("status");
   const ticket = document.getElementById("ticket");
@@ -175,9 +223,11 @@ if (typeof document !== "undefined") {
       setStatus("");
 
       try {
-        const place = await geocodeCity(city);
-        const weather = await fetchWeather(place.latitude, place.longitude);
-        renderResult(place, weather);
+              const place = await geocodeCity(city);
+              const weather = await fetchWeather(place.latitude, place.longitude);
+              renderResult(place, weather);
+              const forecast = await fetchForecast(place.latitude, place.longitude, 5);
+              renderForecast(place, forecast);
       } catch (error) {
         ticket.hidden = true;
         setStatus(error.message || "Não foi possível obter a previsão. Tente novamente.", "error");
@@ -187,6 +237,8 @@ if (typeof document !== "undefined") {
       }
     });
   }
+
+  // comparison UI removed — nothing to wire here
 }
 
 /**
@@ -245,22 +297,153 @@ async function geocodeCity(city) {
 async function fetchWeather(latitude, longitude) {
   enforceRequestLimit();
 
+  const lat = Number(latitude);
+  const lon = Number(longitude);
+  const key = `weather:${lat.toFixed(4)}:${lon.toFixed(4)}`;
+  const cached = loadCache(key);
+  if (isFresh(cached)) {
+    return cached.value;
+  }
+
   const params = new URLSearchParams({
     latitude: safeNumber(latitude),
     longitude: safeNumber(longitude),
-    current: "temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m",
+    current_weather: "true",
     timezone: "auto",
   });
 
   const url = `${FORECAST_URL}?${params.toString()}`;
   const data = await fetchJsonWithTimeout(url);
 
-  if (!data || !data.current) {
+  // A Open-Meteo retorna `current_weather` com: temperature, windspeed, winddirection, weathercode, time
+  if (!data || (!data.current_weather && !data.current)) {
     throw new Error("A API não retornou dados atuais.");
   }
 
-  return data.current;
+  // Normalize para o formato usado pelo app
+  const source = data.current_weather || data.current;
+  const current = {
+    temperature_2m: source.temperature ?? source.temperature_2m,
+    apparent_temperature: source.apparent_temperature ?? source.apparent_temperature,
+    relative_humidity_2m: source.relative_humidity_2m ?? source.relative_humidity_2m,
+    wind_speed_10m: source.windspeed ?? source.wind_speed_10m,
+    weather_code: source.weathercode ?? source.weather_code,
+  };
+
+  saveCache(key, current);
+  return current;
 }
+
+/**
+ * Busca previsão diária para os próximos `days` dias.
+ * Retorna um array com { date, temp_max, temp_min, precipitation, wind_max }
+ */
+async function fetchForecast(latitude, longitude, days = 5) {
+  const lat = Number(latitude);
+  const lon = Number(longitude);
+  const key = `forecast:${lat.toFixed(4)}:${lon.toFixed(4)}:${days}`;
+  const cached = loadCache(key);
+  if (isFresh(cached)) return cached.value;
+
+  const params = new URLSearchParams({
+    latitude: safeNumber(latitude),
+    longitude: safeNumber(longitude),
+    daily: 'temperature_2m_max,temperature_2m_min,precipitation_sum,windspeed_10m_max,weathercode',
+    timezone: 'auto',
+    forecast_days: String(days),
+  });
+
+  const url = `${FORECAST_URL}?${params.toString()}`;
+  const data = await fetchJsonWithTimeout(url);
+
+  if (!data || !data.daily || !Array.isArray(data.daily.time)) {
+    throw new Error('A API não retornou a previsão diária.');
+  }
+
+  const { time: dates, temperature_2m_max: tmax = [], temperature_2m_min: tmin = [], precipitation_sum: prec = [], windspeed_10m_max: wmax = [], weathercode: wc = [] } = data.daily;
+
+  const daysArr = dates.map((d, i) => ({
+    date: d,
+    temp_max: safeNumber(tmax[i]),
+    temp_min: safeNumber(tmin[i]),
+    precipitation: safeNumber(prec[i]),
+    wind_max: safeNumber(wmax[i]),
+    weather_code: safeNumber(wc[i]),
+  }));
+
+  saveCache(key, daysArr);
+  return daysArr;
+}
+
+// comparison helpers removed
+
+// fetchWeatherNoLimit removed
+
+// fetchForecastNoLimit removed
+
+// fetchMultipleCities removed
+
+/** Renderiza a previsão diária (cards) dentro de #forecastContainer */
+function renderForecast(place, daysArr = []) {
+  const container = document.getElementById('forecastContainer');
+  if (!container) return;
+  container.innerHTML = '';
+
+  const header = document.createElement('h3');
+  header.textContent = 'Próximos Dias';
+  header.style.margin = '12px 0';
+  header.style.color = 'var(--ink-700)';
+  container.appendChild(header);
+
+  const list = document.createElement('div');
+  list.className = 'forecast__list';
+  // highlight max/min for the next day (first element)
+  if (daysArr.length) {
+    const first = daysArr[0];
+    const highlight = document.createElement('div');
+    highlight.className = 'forecast__highlight';
+    highlight.innerHTML = `
+      <div class="box"><div class="min">Mínima<br>${Math.round(first.temp_min)}°</div></div>
+      <div class="box"><div class="max">Máxima<br>${Math.round(first.temp_max)}°</div></div>
+    `;
+    container.appendChild(highlight);
+  }
+
+  for (const day of daysArr.slice(0, 5)) {
+    const card = document.createElement('div');
+    card.className = 'forecast__card';
+
+    const date = new Date(day.date);
+    const weekday = date.toLocaleDateString('pt-BR', { weekday: 'long' });
+    const code = safeNumber(day.weather_code);
+    const info = getWeatherInfo(code);
+    const iconHtml = ICONS[info.category] || ICONS.cloud;
+
+    card.innerHTML = `
+      <div class="forecast__day">
+        <div class="forecast__label">
+          <div class="forecast__weekday">${weekday}</div>
+          <div class="forecast__date">${date.toLocaleDateString('pt-BR')}</div>
+        </div>
+        <div class="forecast__icon">${iconHtml}</div>
+        <div class="forecast__temps">
+          <div class="forecast__max">${Math.round(day.temp_max)}°</div>
+          <div class="forecast__min">${Math.round(day.temp_min)}°</div>
+        </div>
+      </div>
+      <div class="forecast__meta">
+        <div>💧 ${Math.round(day.precipitation)} mm</div>
+        <div>💨 ${Math.round(day.wind_max)} km/h</div>
+      </div>
+    `;
+
+    list.appendChild(card);
+  }
+
+  container.appendChild(list);
+}
+
+// renderComparison removed
 
 /**
  * Renderiza os dados climáticos no DOM da interface.
@@ -289,6 +472,10 @@ function renderResult(place, current) {
   document.getElementById("conditionText").textContent = codeInfo.text;
   document.getElementById("feelsLike").textContent = `${Math.round(safeNumber(current.apparent_temperature))}°C`;
   document.getElementById("humidity").textContent = `${Math.round(safeNumber(current.relative_humidity_2m))}%`;
+  const precipVal = current.precipitation ?? current.precipitation_sum ?? null;
+  if (document.getElementById("precipitation")) {
+    document.getElementById("precipitation").textContent = precipVal !== null ? `${safeNumber(precipVal)} mm` : "—";
+  }
   document.getElementById("wind").textContent = `${Math.round(safeNumber(current.wind_speed_10m))} km/h`;
   document.getElementById("coords").textContent = `${safePlace.latitude.toFixed(2)}, ${safePlace.longitude.toFixed(2)}`;
   document.getElementById("conditionIcon").innerHTML = ICONS[codeInfo.category] || ICONS.cloud;
@@ -307,6 +494,17 @@ function renderResult(place, current) {
   }
 
   applySkyState(codeInfo.category);
+
+  // Atualiza os cartões visuais (se existirem)
+  if (document.getElementById('feelsCard')) {
+    document.getElementById('feelsCard').textContent = `${Math.round(safeNumber(current.apparent_temperature))}°C`;
+  }
+  if (document.getElementById('humidityCard')) {
+    document.getElementById('humidityCard').textContent = `${Math.round(safeNumber(current.relative_humidity_2m))}%`;
+  }
+  if (document.getElementById('windCard')) {
+    document.getElementById('windCard').textContent = `${Math.round(safeNumber(current.wind_speed_10m))} km/h`;
+  }
 }
 
 function applySkyState(category) {
@@ -368,7 +566,7 @@ function setStatus(message, tone) {
   }
 }
 
-module.exports = {
+const exported = {
   GEOCODE_URL,
   FORECAST_URL,
   WEATHER_CODES,
@@ -378,8 +576,16 @@ module.exports = {
   fetchJsonWithTimeout,
   geocodeCity,
   fetchWeather,
+  fetchForecast,
+  renderForecast,
   renderResult,
   applySkyState,
   setLoading,
   setStatus,
 };
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = exported;
+} else if (typeof window !== 'undefined') {
+  window.Clima = exported;
+}
