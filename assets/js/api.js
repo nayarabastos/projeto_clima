@@ -196,13 +196,6 @@ if (typeof document !== "undefined") {
   const form = document.getElementById("lookupForm");
   const cityInput = document.getElementById("cityInput");
   const submitBtn = document.getElementById("lookupSubmit");
-  // Compare UI elements
-  const compareSection = document.getElementById('compareSection');
-  const compareInput = document.getElementById('compareInput');
-  const compareAdd = document.getElementById('compareAdd');
-  const compareList = document.getElementById('compareList');
-  const compareRun = document.getElementById('compareRun');
-  const compareClear = document.getElementById('compareClear');
   const hint = document.getElementById("lookupHint");
   const statusEl = document.getElementById("status");
   const ticket = document.getElementById("ticket");
@@ -375,13 +368,7 @@ async function fetchForecast(latitude, longitude, days = 5) {
   return daysArr;
 }
 
-// comparison helpers removed
-
-// fetchWeatherNoLimit removed
-
-// fetchForecastNoLimit removed
-
-// fetchMultipleCities removed
+// comparison-related helpers removed
 
 /** Renderiza a previsão diária (cards) dentro de #forecastContainer */
 function renderForecast(place, daysArr = []) {
@@ -443,7 +430,7 @@ function renderForecast(place, daysArr = []) {
   container.appendChild(list);
 }
 
-// renderComparison removed
+// comparison rendering removed
 
 /**
  * Renderiza os dados climáticos no DOM da interface.
