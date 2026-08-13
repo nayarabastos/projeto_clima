@@ -272,6 +272,20 @@ body {
   color: var(--ink-500);
 }
 
+/* Privacy notice */
+.privacy-notice {
+  margin-top: 12px;
+  background: linear-gradient(180deg,#fff,#fbfbfb);
+  border: 1px solid var(--panel-line);
+  padding: 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--ink-700);
+}
+.privacy-notice p { margin: 0 0 8px; }
+.privacy-actions { display:flex; gap:8px; justify-content:flex-end; }
+.privacy-actions .lookup__submit { padding:6px 10px; font-size:13px; }
+
 /* Compare UI removed */
 
 /* ---------------- result ticket ---------------- */

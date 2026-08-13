@@ -202,6 +202,22 @@ if (typeof document !== "undefined") {
   const skyStrip = document.getElementById("skyStrip");
   const skyField = skyStrip ? skyStrip.querySelector(".sky-strip__field") : null;
 
+  // Privacy UI: clear cache and dismiss notice
+  const clearCacheBtn = document.getElementById('clearCacheBtn');
+  const dismissPrivacy = document.getElementById('dismissPrivacy');
+  const privacyNotice = document.getElementById('privacyNotice');
+
+  if (clearCacheBtn) {
+    clearCacheBtn.addEventListener('click', () => {
+      clearCache();
+    });
+  }
+  if (dismissPrivacy && privacyNotice) {
+    dismissPrivacy.addEventListener('click', () => {
+      privacyNotice.style.display = 'none';
+    });
+  }
+
   if (form && cityInput && submitBtn && hint && statusEl && ticket && skyStrip && skyField) {
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -406,24 +422,51 @@ function renderForecast(place, daysArr = []) {
     const info = getWeatherInfo(code);
     const iconHtml = ICONS[info.category] || ICONS.cloud;
 
-    card.innerHTML = `
-      <div class="forecast__day">
-        <div class="forecast__label">
-          <div class="forecast__weekday">${weekday}</div>
-          <div class="forecast__date">${date.toLocaleDateString('pt-BR')}</div>
-        </div>
-        <div class="forecast__icon">${iconHtml}</div>
-        <div class="forecast__temps">
-          <div class="forecast__max">${Math.round(day.temp_max)}°</div>
-          <div class="forecast__min">${Math.round(day.temp_min)}°</div>
-        </div>
-      </div>
-      <div class="forecast__meta">
-        <div>💧 ${Math.round(day.precipitation)} mm</div>
-        <div>💨 ${Math.round(day.wind_max)} km/h</div>
-      </div>
-    `;
+    const dayRow = document.createElement('div');
+    dayRow.className = 'forecast__day';
 
+    const label = document.createElement('div');
+    label.className = 'forecast__label';
+    const wk = document.createElement('div');
+    wk.className = 'forecast__weekday';
+    wk.textContent = weekday;
+    const dte = document.createElement('div');
+    dte.className = 'forecast__date';
+    dte.textContent = date.toLocaleDateString('pt-BR');
+    label.appendChild(wk);
+    label.appendChild(dte);
+
+    const iconWrap = document.createElement('div');
+    iconWrap.className = 'forecast__icon';
+    // ICONS are static trusted SVG strings defined in this module
+    iconWrap.innerHTML = iconHtml;
+
+    const temps = document.createElement('div');
+    temps.className = 'forecast__temps';
+    const tmax = document.createElement('div');
+    tmax.className = 'forecast__max';
+    tmax.textContent = `${Math.round(day.temp_max)}°`;
+    const tmin = document.createElement('div');
+    tmin.className = 'forecast__min';
+    tmin.textContent = `${Math.round(day.temp_min)}°`;
+    temps.appendChild(tmax);
+    temps.appendChild(tmin);
+
+    dayRow.appendChild(label);
+    dayRow.appendChild(iconWrap);
+    dayRow.appendChild(temps);
+
+    const meta = document.createElement('div');
+    meta.className = 'forecast__meta';
+    const prec = document.createElement('div');
+    prec.textContent = `💧 ${Math.round(day.precipitation)} mm`;
+    const wnd = document.createElement('div');
+    wnd.textContent = `💨 ${Math.round(day.wind_max)} km/h`;
+    meta.appendChild(prec);
+    meta.appendChild(wnd);
+
+    card.appendChild(dayRow);
+    card.appendChild(meta);
     list.appendChild(card);
   }
 
@@ -553,6 +596,29 @@ function setStatus(message, tone) {
   }
 }
 
+/** Limpa caches salvos no localStorage/memória usados pelo app. */
+function clearCache() {
+  const storage = getStorage();
+  if (storage) {
+    try {
+      // Remover chaves que iniciem com os prefixes usados pelo app
+      Object.keys(storage).forEach((k) => {
+        if (k.startsWith('weather:') || k.startsWith('forecast:')) {
+          storage.removeItem(k);
+        }
+      });
+    } catch (e) {
+      // Fallthrough
+    }
+  }
+  // also clear inMemoryStore
+  for (const k of Array.from(inMemoryStore.keys())) {
+    if (k.startsWith('weather:') || k.startsWith('forecast:')) inMemoryStore.delete(k);
+  }
+  // update status if available
+  try { setStatus('Cache limpo.'); } catch (e) {}
+}
+
 const exported = {
   GEOCODE_URL,
   FORECAST_URL,
@@ -567,6 +633,7 @@ const exported = {
   renderForecast,
   renderResult,
   applySkyState,
+  clearCache,
   setLoading,
   setStatus,
 };

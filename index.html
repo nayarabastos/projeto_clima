@@ -51,6 +51,14 @@
       <p class="lookup__hint" id="lookupHint">digite o nome de uma cidade e pressione consultar</p>
     </form>
 
+    <div id="privacyNotice" class="privacy-notice" role="dialog" aria-live="polite">
+      <p>Privacidade: esta aplicação armazena temporariamente caches de previsão (coordenadas e dados meteorológicos) no seu navegador para reduzir chamadas à API. Nenhuma informação pessoal é enviada para terceiros a partir deste app.</p>
+      <div class="privacy-actions">
+        <button id="clearCacheBtn" class="lookup__submit" type="button">Limpar cache</button>
+        <button id="dismissPrivacy" class="lookup__submit" type="button">Entendi</button>
+      </div>
+    </div>
+
     <!-- Compare UI removed -->
 
     <section class="ticket" id="ticket" hidden>
