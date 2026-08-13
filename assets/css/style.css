@@ -1,0 +1,409 @@
+/* ============================================================
+   Tokens
+   ============================================================ */
+:root {
+  --ink-900: #16202e;
+  --ink-700: #2a3648;
+  --ink-500: #5a6779;
+  --panel: #edeae0;
+  --panel-line: #cfc9b8;
+  --paper: #f7f5ef;
+
+  --gold: #d9a441;    /* clear / sun */
+  --teal: #2f7a78;    /* rain / drizzle */
+  --storm: #6b7280;   /* cloud / overcast */
+  --frost: #8fb8d6;   /* snow */
+  --bolt: #b3542f;    /* thunder */
+
+  --font-display: "Fraunces", serif;
+  --font-body: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --radius: 3px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  color-scheme: light;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--ink-900);
+  font-family: var(--font-body);
+  color: var(--ink-900);
+  -webkit-font-smoothing: antialiased;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+/* ============================================================
+   Sky strip — signature element
+   Its gradient + drifting field react to the weather code
+   returned by the API (see api.js -> applySkyState)
+   ============================================================ */
+.sky-strip {
+  position: relative;
+  height: 34vh;
+  min-height: 220px;
+  overflow: hidden;
+  background: linear-gradient(180deg, #1b2a42 0%, #16202e 100%);
+  transition: background 900ms ease;
+}
+
+.sky-strip[data-state="clear"] {
+  background: linear-gradient(180deg, #2c3f5c 0%, #16202e 100%);
+}
+.sky-strip[data-state="cloud"] {
+  background: linear-gradient(180deg, #2b3644 0%, #16202e 100%);
+}
+.sky-strip[data-state="rain"] {
+  background: linear-gradient(180deg, #14262b 0%, #16202e 100%);
+}
+.sky-strip[data-state="snow"] {
+  background: linear-gradient(180deg, #26364a 0%, #16202e 100%);
+}
+.sky-strip[data-state="storm"] {
+  background: linear-gradient(180deg, #1a1620 0%, #16202e 100%);
+}
+
+.sky-strip__field {
+  position: absolute;
+  inset: 0;
+}
+
+/* clear: a slow-rising sun disc */
+.sky-strip[data-state="clear"] .sky-strip__field::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -60px;
+  width: 220px;
+  height: 220px;
+  margin-left: -110px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 35%, var(--gold), transparent 72%);
+  filter: blur(2px);
+  animation: rise 6s ease-out forwards;
+}
+@keyframes rise {
+  from { transform: translateY(40px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+/* cloud: drifting soft bands */
+.sky-strip[data-state="cloud"] .sky-strip__field::before,
+.sky-strip[data-state="cloud"] .sky-strip__field::after {
+  content: "";
+  position: absolute;
+  width: 60%;
+  height: 90px;
+  border-radius: 999px;
+  background: rgba(220, 220, 220, 0.08);
+  filter: blur(6px);
+  animation: drift 18s linear infinite;
+}
+.sky-strip[data-state="cloud"] .sky-strip__field::before { top: 30%; left: -40%; }
+.sky-strip[data-state="cloud"] .sky-strip__field::after { top: 58%; left: -70%; animation-duration: 26s; opacity: .6; }
+@keyframes drift {
+  from { transform: translateX(0); }
+  to { transform: translateX(220%); }
+}
+
+/* rain: falling lines, generated via JS-inserted spans (.drop) */
+.drop {
+  position: absolute;
+  top: -10%;
+  width: 1px;
+  height: 46px;
+  background: linear-gradient(180deg, transparent, var(--teal));
+  opacity: 0.55;
+  animation: fall linear infinite;
+}
+@keyframes fall {
+  to { transform: translateY(130vh); }
+}
+
+/* snow: drifting dots (.flake) */
+.flake {
+  position: absolute;
+  top: -5%;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--frost);
+  opacity: 0.8;
+  animation: snowfall linear infinite;
+}
+@keyframes snowfall {
+  from { transform: translate(0, 0); }
+  to { transform: translate(20px, 130vh); }
+}
+
+/* storm: occasional flash */
+.sky-strip[data-state="storm"] .sky-strip__field {
+  animation: flash 5.5s ease-in-out infinite;
+}
+@keyframes flash {
+  0%, 92%, 100% { background: transparent; }
+  93% { background: rgba(179, 84, 47, 0.16); }
+  94% { background: transparent; }
+  95% { background: rgba(179, 84, 47, 0.1); }
+}
+
+/* ============================================================
+   Layout
+   ============================================================ */
+.station {
+  max-width: 480px;
+  margin: -72px auto 0;
+  padding: 0 24px 48px;
+  position: relative;
+  z-index: 2;
+}
+
+.station__header {
+  text-align: center;
+  margin-bottom: 28px;
+}
+
+.station__eyebrow {
+  margin: 0 0 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: rgba(247, 245, 239, 0.55);
+}
+
+.station__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: clamp(40px, 9vw, 56px);
+  color: var(--paper);
+  letter-spacing: -0.01em;
+}
+
+/* ---------------- lookup form ---------------- */
+.lookup {
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: var(--radius);
+  padding: 20px 20px 16px;
+  box-shadow: 0 20px 40px -20px rgba(0, 0, 0, 0.45);
+}
+
+.lookup__label {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-500);
+  margin-bottom: 8px;
+}
+
+.lookup__row {
+  display: flex;
+  gap: 8px;
+}
+
+.lookup__input {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-body);
+  font-size: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--panel-line);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--ink-900);
+}
+
+.lookup__input:focus-visible {
+  outline: 2px solid var(--ink-700);
+  outline-offset: 1px;
+}
+
+.lookup__submit {
+  font-family: var(--font-body);
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--paper);
+  background: var(--ink-900);
+  border: none;
+  border-radius: var(--radius);
+  padding: 0 20px;
+  cursor: pointer;
+  transition: background 150ms ease, transform 150ms ease;
+}
+
+.lookup__submit:hover {
+  background: var(--ink-700);
+}
+
+.lookup__submit:active {
+  transform: scale(0.97);
+}
+
+.lookup__submit:focus-visible {
+  outline: 2px solid var(--ink-900);
+  outline-offset: 2px;
+}
+
+.lookup__submit[disabled] {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.lookup__hint {
+  margin: 10px 2px 0;
+  font-size: 12.5px;
+  color: var(--ink-500);
+}
+
+/* ---------------- result ticket ---------------- */
+.ticket {
+  margin-top: 20px;
+  background: var(--paper);
+  border: 1px solid var(--panel-line);
+  border-radius: var(--radius);
+  padding: 24px;
+  animation: appear 420ms ease;
+}
+
+@keyframes appear {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.ticket__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ticket__city {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 24px;
+  color: var(--ink-900);
+}
+
+.ticket__meta {
+  margin: 4px 0 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-500);
+}
+
+.ticket__icon {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  color: var(--ink-700);
+}
+.ticket__icon svg { width: 100%; height: 100%; }
+
+.ticket__reading {
+  margin-top: 18px;
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.ticket__temp {
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 96px;
+  line-height: 0.9;
+  letter-spacing: -0.03em;
+  color: var(--ink-900);
+}
+
+.ticket__unit {
+  margin-top: 12px;
+  font-family: var(--font-body);
+  font-weight: 500;
+  font-size: 22px;
+  color: var(--ink-500);
+}
+
+.ticket__condition {
+  margin: 2px 0 0;
+  font-size: 15px;
+  color: var(--ink-700);
+}
+
+.ticket__grid {
+  margin: 20px 0 0;
+  padding-top: 16px;
+  border-top: 1px dashed var(--panel-line);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  row-gap: 14px;
+}
+
+.ticket__field dt {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-500);
+}
+
+.ticket__field dd {
+  margin: 3px 0 0;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  color: var(--ink-900);
+}
+
+.ticket__timestamp {
+  margin: 18px 0 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-500);
+  text-align: right;
+}
+
+/* ---------------- status / errors ---------------- */
+.status {
+  margin-top: 14px;
+  min-height: 1px;
+  font-size: 13.5px;
+  color: #f2c9c9;
+  text-align: center;
+}
+
+.status[data-tone="error"] {
+  color: #f6b3ab;
+}
+
+/* ---------------- footer ---------------- */
+.credit {
+  text-align: center;
+  padding: 18px 0 28px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: rgba(247, 245, 239, 0.4);
+}
+.credit span {
+  color: rgba(247, 245, 239, 0.65);
+}
+
+@media (max-width: 380px) {
+  .ticket__temp { font-size: 76px; }
+}

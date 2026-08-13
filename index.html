@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Estação — previsão do tempo</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
+    rel="stylesheet"
+  />
+
+  <link rel="stylesheet" href="./assets/css/style.css" />
+</head>
+<body>
+
+  <!-- Faixa de céu: muda de cor/textura conforme a condição do tempo consultada -->
+  <div class="sky-strip" id="skyStrip" data-state="idle" aria-hidden="true">
+    <div class="sky-strip__field"></div>
+  </div>
+
+  <main class="station">
+
+    <header class="station__header">
+      <p class="station__eyebrow">registro meteorológico</p>
+      <h1 class="station__title">Estação</h1>
+    </header>
+
+    <form class="lookup" id="lookupForm" autocomplete="off">
+      <label class="lookup__label" for="cityInput">consultar cidade</label>
+      <div class="lookup__row">
+        <input
+          class="lookup__input"
+          id="cityInput"
+          name="city"
+          type="text"
+          placeholder="ex.: Fortaleza, Lisboa, Tóquio…"
+          required
+          minlength="2"
+        />
+        <button class="lookup__submit" type="submit" id="lookupSubmit">
+          <span>consultar</span>
+        </button>
+      </div>
+      <p class="lookup__hint" id="lookupHint">digite o nome de uma cidade e pressione consultar</p>
+    </form>
+
+    <section class="ticket" id="ticket" hidden>
+
+      <div class="ticket__top">
+        <div class="ticket__place">
+          <h2 class="ticket__city" id="cityName">—</h2>
+          <p class="ticket__meta" id="cityMeta">—</p>
+        </div>
+        <div class="ticket__icon" id="conditionIcon" aria-hidden="true"></div>
+      </div>
+
+      <div class="ticket__reading">
+        <span class="ticket__temp" id="temperature">—</span>
+        <span class="ticket__unit">°C</span>
+      </div>
+
+      <p class="ticket__condition" id="conditionText">—</p>
+
+      <dl class="ticket__grid">
+        <div class="ticket__field">
+          <dt>sensação</dt>
+          <dd id="feelsLike">—</dd>
+        </div>
+        <div class="ticket__field">
+          <dt>umidade</dt>
+          <dd id="humidity">—</dd>
+        </div>
+        <div class="ticket__field">
+          <dt>vento</dt>
+          <dd id="wind">—</dd>
+        </div>
+        <div class="ticket__field">
+          <dt>coordenadas</dt>
+          <dd id="coords">—</dd>
+        </div>
+      </dl>
+
+      <p class="ticket__timestamp" id="timestamp">—</p>
+    </section>
+
+    <section class="status" id="status" role="status" aria-live="polite"></section>
+
+  </main>
+
+  <footer class="credit">
+    <p>dados via <span>Open-Meteo</span></p>
+  </footer>
+
+  <script src="./assets/js/api.js"></script>
+</body>
+</html>
