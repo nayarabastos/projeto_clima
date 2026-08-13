@@ -1,29 +1,34 @@
-# Estação
+# Estação — Previsão do Tempo
 
-Aplicação web simples para consultar a previsão do tempo de uma cidade usando a API pública Open-Meteo.
+> Aplicação web simples em HTML/CSS/JS que consulta a API Open-Meteo para exibir condições climáticas atuais e previsão de 5 dias.
 
-A interface permite buscar uma cidade, exibir condições climáticas atuais e apresentar informações como temperatura, sensação térmica, umidade, vento e coordenadas.
+## Descrição
 
-## Funcionalidades
+Este projeto permite pesquisar uma cidade e visualizar: temperatura atual, sensação térmica, umidade, vento, precipitação, além de uma previsão diária (máximas/mínimas) para os próximos dias. O código implementa cache local (LocalStorage com fallback em memória), timeout para requisições e tratamento de erros.
 
-- Busca de cidade por nome
-- Geocodificação com Open-Meteo
-- Consulta de clima atual
-- Exibição de temperatura, sensação térmica, umidade e vento
-- Indicador visual conforme o estado do céu
-- Tratamento de erros para cidade não encontrada, falha de rede e timeout
+O objetivo é oferecer uma base didática e testável para consumir APIs públicas com boas práticas de UX e segurança.
+
+## Principais funcionalidades
+
+- Consulta de cidade por nome (geocodificação Open-Meteo)
+- Exibição de condições atuais (temperatura, sensação, umidade, vento, precipitação)
+- Previsão de 5 dias com máximas, mínimas, precipitação e vento
+- Cache em LocalStorage (TTL = 10 minutos) para reduzir chamadas
+- Timeout em requisições e mensagens de erro amigáveis
+- UI responsiva com indicador visual (faixa de céu)
+- Testes automatizados com Jest
 
 ## Tecnologias
 
 - HTML5
 - CSS3
-- JavaScript vanilla
-- Open-Meteo API
-- Jest para testes automatizados
+- JavaScript (vanilla)
+- Open-Meteo (Geocoding e Forecast)
+- Jest (testes unitários)
 
-## Estrutura do projeto
+## Estrutura do repositório
 
-```text
+```
 projeto_clima/
 ├── assets/
 │   ├── css/
@@ -38,74 +43,96 @@ projeto_clima/
 └── .gitignore
 ```
 
-## Pré-requisitos
+## Requisitos
 
-Antes de iniciar, certifique-se de ter instalado:
-
-- Node.js
-- npm
+- Node.js (para rodar os testes localmente)
+- Navegador moderno (para executar a aplicação)
 
 ## Instalação
 
-1. Clone o repositório
-2. Acesse a pasta do projeto
-3. Instale as dependências:
+Clone o repositório e instale dependências de desenvolvimento (apenas para rodar os testes):
 
 ```bash
+git clone <url-do-repositorio>
+cd projeto_clima
 npm install
 ```
 
-## Como executar
+## Executando localmente
 
-Abra o arquivo `index.html` no navegador ou utilize um servidor local simples, por exemplo:
+Como é uma aplicação estática, você pode:
+
+- Abrir `index.html` diretamente no navegador (pode haver limitações dependendo do navegador)
+- Ou servir via servidor estático local (recomendado):
 
 ```bash
-npx serve .
+# usando Python
+python -m http.server 8000
+
+# ou usando npx http-server
+npx http-server -c-1 .
 ```
 
-Em seguida, acesse a URL exibida no terminal.
+Abra http://localhost:8000 no navegador.
 
-## Como executar os testes
+## Uso (exemplo)
+
+1. Digite o nome da cidade no campo de busca (ex.: `Fortaleza`).
+2. Clique em **consultar**.
+3. A interface exibirá o cartão com as condições atuais e os cartões de previsão.
+
+Exemplo de chamadas internas (para desenvolvedores):
+
+```javascript
+const place = await geocodeCity('Fortaleza');
+const current = await fetchWeather(place.latitude, place.longitude);
+renderResult(place, current);
+```
+
+## API utilizada
+
+- Geocoding: `https://geocoding-api.open-meteo.com/v1/search`
+- Forecast: `https://api.open-meteo.com/v1/forecast`
+
+Observações:
+
+- O projeto aplica limites simples no cliente e cache para reduzir o número de requisições.
+
+## Testes
+
+Execute a suíte de testes com:
 
 ```bash
 npm test
 ```
 
-## Como funciona a busca
+Os testes cobrem validação de entrada, geocodificação, consulta de clima, caching e renderização básica.
 
-O fluxo principal da aplicação é:
+## Boas práticas de IA e segurança
 
-1. O usuário digita uma cidade no formulário.
-2. O script valida a entrada.
-3. A API de geocodificação retorna latitude e longitude.
-4. A API de previsão busca o clima atual.
-5. Os dados são renderizados na interface.
+- Não armazene chaves ou segredos no repositório.
+- Evite chamadas excessivas à API: use cache e limites apropriados.
+- Mensagens de erro são tratadas para não expor detalhes internos.
 
-## Tratamento de erros
+## Contribuições
 
-O projeto trata os seguintes cenários:
+Contribuições são bem-vindas. Siga o fluxo padrão:
 
-- Cidade vazia ou inválida
-- Cidade não localizada
-- Falha na API externa
-- Timeout de requisição
-- Limite de requisições excedido
-- Resposta inesperada da API
+1. Fork do repositório
+2. Crie uma branch: `git checkout -b feat/minha-feature`
+3. Faça commits pequenos e descritivos
+4. Abra um Pull Request com a descrição das mudanças
 
-## Exemplo de uso
+## Licença
 
-```javascript
-const place = await geocodeCity("Fortaleza");
-const weather = await fetchWeather(place.latitude, place.longitude);
-renderResult(place, weather);
-```
+Este repositório está licenciado sob a MIT License. Adicione um arquivo `LICENSE` se desejar publicar com essa licença.
 
-## Observações
+---
 
-- O projeto foi pensado como uma aplicação leve e didática.
-- A lógica principal foi organizada em funções para facilitar leitura e testes.
-- A suíte de testes verifica cenários de sucesso e falha, cobrindo comportamento essencial do módulo.
+Se desejar, eu posso também:
 
-## Autor
+- Adicionar o arquivo `LICENSE` com texto MIT.
+- Traduzir este `README.md` para inglês.
+- Gerar um arquivo `CONTRIBUTING.md` com guidelines de contribuição.
 
-Projeto desenvolvido para fins de estudo e demonstração de consumo de API pública com JavaScript vanilla.
+Diga qual opção prefere?
