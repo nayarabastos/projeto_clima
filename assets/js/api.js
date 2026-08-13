@@ -1,6 +1,16 @@
-/* ============================================================
-   Estação — consulta a API Open-Meteo (geocodificação + previsão)
-   ============================================================ */
+/**
+ * Módulo responsável por consultar o clima de uma cidade usando a API Open-Meteo.
+ *
+ * O script realiza:
+ * - geocodificação do nome da cidade para latitude/longitude;
+ * - consulta de condições climáticas atuais;
+ * - renderização dos dados no DOM da página;
+ * - controle de erros, timeout e limite de requisições.
+ *
+ * @module clima
+ * @author projeto_clima
+ * @see https://open-meteo.com/
+ */
 
 const GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search";
 const FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
@@ -41,7 +51,20 @@ const WEATHER_CODES = {
 
 const REQUEST_HISTORY = [];
 const MAX_REQUESTS_PER_MINUTE = 5;
+let lastHintText = "digite o nome de uma cidade e pressione consultar";
 
+function safeNumber(value, fallback = 0) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : fallback;
+}
+
+/**
+ * Valida e normaliza o nome de uma cidade.
+ *
+ * @param {string|null|undefined} city Nome da cidade informada pelo usuário.
+ * @returns {string} Nome da cidade já limpo e sem espaços extras.
+ * @throws {Error} Lança erro quando a entrada está vazia ou nula.
+ */
 function validateCityName(city) {
   const trimmed = String(city ?? "").trim();
   if (!trimmed) {
@@ -52,6 +75,7 @@ function validateCityName(city) {
 
 function enforceRequestLimit() {
   const now = Date.now();
+
   while (REQUEST_HISTORY.length && now - REQUEST_HISTORY[0] > 60000) {
     REQUEST_HISTORY.shift();
   }
@@ -63,26 +87,60 @@ function enforceRequestLimit() {
   REQUEST_HISTORY.push(now);
 }
 
+/**
+ * Executa uma requisição fetch com timeout.
+ *
+ * @param {string} url URL da API a ser consultada.
+ * @param {number} [timeoutMs=5000] Tempo máximo de espera em milissegundos.
+ * @returns {Promise<object>} Resposta JSON da API.
+ * @throws {Error} Lança erro se a API falhar, responder com status inválido,
+ *                 ou exceder o tempo limite de resposta.
+ */
 async function fetchJsonWithTimeout(url, timeoutMs = 5000) {
   const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-  const timer = controller
-    ? setTimeout(() => controller.abort(), timeoutMs)
-    : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
 
   try {
     const response = await fetch(url, controller ? { signal: controller.signal } : undefined);
-    if (!response.ok) {
+    if (!response || !response.ok) {
       throw new Error("Falha ao consultar a API.");
     }
-    return await response.json();
+
+    return await response.json().catch(() => {
+      throw new Error("Resposta inválida da API.");
+    });
   } catch (error) {
     if (error && error.name === "AbortError") {
       throw new Error("Tempo limite excedido ao consultar a API.");
     }
     throw error;
   } finally {
-    if (timer) clearTimeout(timer);
+    if (timer) {
+      clearTimeout(timer);
+    }
   }
+}
+
+function getWeatherInfo(weatherCode) {
+  const normalizedCode = Number(weatherCode);
+  return WEATHER_CODES[normalizedCode] || { text: "Condição desconhecida", category: "cloud" };
+}
+
+function getUiElements() {
+  if (typeof document === "undefined") {
+    return null;
+  }
+
+  const skyStrip = document.getElementById("skyStrip");
+
+  return {
+    ticket: document.getElementById("ticket"),
+    hint: document.getElementById("lookupHint"),
+    statusEl: document.getElementById("status"),
+    skyStrip,
+    skyField: skyStrip ? skyStrip.querySelector(".sky-strip__field") : null,
+    submitBtn: document.getElementById("lookupSubmit"),
+  };
 }
 
 const ICONS = {
@@ -107,7 +165,11 @@ if (typeof document !== "undefined") {
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       const city = cityInput.value.trim();
-      if (!city) return;
+
+      if (!city) {
+        setStatus("Informe o nome da cidade.", "error");
+        return;
+      }
 
       setLoading(true);
       setStatus("");
@@ -116,9 +178,9 @@ if (typeof document !== "undefined") {
         const place = await geocodeCity(city);
         const weather = await fetchWeather(place.latitude, place.longitude);
         renderResult(place, weather);
-      } catch (err) {
+      } catch (error) {
         ticket.hidden = true;
-        setStatus(err.message || "Não foi possível obter a previsão. Tente novamente.", "error");
+        setStatus(error.message || "Não foi possível obter a previsão. Tente novamente.", "error");
         applySkyState("idle");
       } finally {
         setLoading(false);
@@ -131,6 +193,17 @@ if (typeof document !== "undefined") {
  * Converte um nome de cidade em coordenadas usando a API de
  * geocodificação da Open-Meteo.
  */
+/**
+ * Busca as coordenadas de uma cidade usando a API de geocodificação da Open-Meteo.
+ *
+ * @param {string} city Nome da cidade a ser consultada.
+ * @returns {Promise<Object>} Objeto com nome, estado, país, latitude, longitude e timezone.
+ * @throws {Error} Lança erro se a cidade estiver vazia, não for encontrada ou a API falhar.
+ *
+ * @example
+ * const place = await geocodeCity("Fortaleza");
+ * // => { name: "Fortaleza", admin1: "Ceará", country: "Brasil", latitude: -3.72, longitude: -38.54, timezone: "America/Fortaleza" }
+ */
 async function geocodeCity(city) {
   const normalizedCity = validateCityName(city);
   enforceRequestLimit();
@@ -138,17 +211,18 @@ async function geocodeCity(city) {
   const url = `${GEOCODE_URL}?name=${encodeURIComponent(normalizedCity)}&count=1&language=pt&format=json`;
   const data = await fetchJsonWithTimeout(url);
 
-  if (!data.results || data.results.length === 0) {
+  if (!data || !Array.isArray(data.results) || data.results.length === 0) {
     throw new Error(`Nenhuma cidade encontrada para "${normalizedCity}".`);
   }
 
   const result = data.results[0];
+
   return {
     name: result.name,
     admin1: result.admin1,
     country: result.country,
-    latitude: result.latitude,
-    longitude: result.longitude,
+    latitude: safeNumber(result.latitude),
+    longitude: safeNumber(result.longitude),
     timezone: result.timezone,
   };
 }
@@ -156,12 +230,24 @@ async function geocodeCity(city) {
 /**
  * Consulta as condições atuais na API de previsão da Open-Meteo.
  */
+/**
+ * Busca as condições climáticas atuais para a latitude e longitude informadas.
+ *
+ * @param {number|string} latitude Latitude da localização.
+ * @param {number|string} longitude Longitude da localização.
+ * @returns {Promise<Object>} Dados meteorológicos atuais retornados pela API.
+ * @throws {Error} Lança erro se os dados não forem retornados ou a API falhar.
+ *
+ * @example
+ * const weather = await fetchWeather(-3.72, -38.54);
+ * // => { temperature_2m: 31, relative_humidity_2m: 52, weather_code: 2, wind_speed_10m: 17 }
+ */
 async function fetchWeather(latitude, longitude) {
   enforceRequestLimit();
 
   const params = new URLSearchParams({
-    latitude,
-    longitude,
+    latitude: safeNumber(latitude),
+    longitude: safeNumber(longitude),
     current: "temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m",
     timezone: "auto",
   });
@@ -176,32 +262,35 @@ async function fetchWeather(latitude, longitude) {
   return data.current;
 }
 
-function getUiElements() {
-  if (typeof document === "undefined") {
-    return {};
-  }
-
-  return {
-    ticket: document.getElementById("ticket"),
-    hint: document.getElementById("lookupHint"),
-    statusEl: document.getElementById("status"),
-    skyStrip: document.getElementById("skyStrip"),
-    skyField: document.getElementById("skyStrip")?.querySelector(".sky-strip__field"),
-    submitBtn: document.getElementById("lookupSubmit"),
-  };
-}
-
+/**
+ * Renderiza os dados climáticos no DOM da interface.
+ *
+ * @param {Object} place Objeto com os dados geográficos da cidade.
+ * @param {Object} current Objeto com os dados climáticos atuais.
+ * @returns {void} Não retorna valor explícito.
+ * @throws {TypeError} Pode lançar erro se o DOM ou campos da página não existirem.
+ */
 function renderResult(place, current) {
-  const codeInfo = WEATHER_CODES[current.weather_code] || { text: "Condição desconhecida", category: "cloud" };
+  const ui = getUiElements();
+  if (!ui) return;
 
-  document.getElementById("cityName").textContent = place.name;
-  document.getElementById("cityMeta").textContent = [place.admin1, place.country].filter(Boolean).join(" · ") || "—";
-  document.getElementById("temperature").textContent = Math.round(current.temperature_2m);
+  const codeInfo = getWeatherInfo(current.weather_code);
+  const safePlace = {
+    name: String(place?.name || "—"),
+    admin1: place?.admin1 || "",
+    country: place?.country || "",
+    latitude: safeNumber(place?.latitude),
+    longitude: safeNumber(place?.longitude),
+  };
+
+  document.getElementById("cityName").textContent = safePlace.name;
+  document.getElementById("cityMeta").textContent = [safePlace.admin1, safePlace.country].filter(Boolean).join(" · ") || "—";
+  document.getElementById("temperature").textContent = Math.round(safeNumber(current.temperature_2m));
   document.getElementById("conditionText").textContent = codeInfo.text;
-  document.getElementById("feelsLike").textContent = `${Math.round(current.apparent_temperature)}°C`;
-  document.getElementById("humidity").textContent = `${Math.round(current.relative_humidity_2m)}%`;
-  document.getElementById("wind").textContent = `${Math.round(current.wind_speed_10m)} km/h`;
-  document.getElementById("coords").textContent = `${place.latitude.toFixed(2)}, ${place.longitude.toFixed(2)}`;
+  document.getElementById("feelsLike").textContent = `${Math.round(safeNumber(current.apparent_temperature))}°C`;
+  document.getElementById("humidity").textContent = `${Math.round(safeNumber(current.relative_humidity_2m))}%`;
+  document.getElementById("wind").textContent = `${Math.round(safeNumber(current.wind_speed_10m))} km/h`;
+  document.getElementById("coords").textContent = `${safePlace.latitude.toFixed(2)}, ${safePlace.longitude.toFixed(2)}`;
   document.getElementById("conditionIcon").innerHTML = ICONS[codeInfo.category] || ICONS.cloud;
 
   const now = new Date();
@@ -210,60 +299,72 @@ function renderResult(place, current) {
     minute: "2-digit",
   })}`;
 
-  const { ticket, hint } = getUiElements();
-  if (ticket) ticket.hidden = false;
-  if (hint) hint.textContent = "consulta concluída — busque outra cidade quando quiser";
+  if (ui.ticket) ui.ticket.hidden = false;
+
+  lastHintText = "consulta concluída — busque outra cidade quando quiser";
+  if (ui.hint) {
+    ui.hint.textContent = lastHintText;
+  }
+
   applySkyState(codeInfo.category);
 }
 
 function applySkyState(category) {
-  const { skyStrip, skyField } = getUiElements();
-  if (skyStrip) skyStrip.dataset.state = category;
-  if (skyField) skyField.innerHTML = "";
+  const ui = getUiElements();
+  if (!ui) return;
 
-  if (category === "rain" && skyField && typeof document !== "undefined") {
-    for (let i = 0; i < 26; i++) {
+  if (ui.skyStrip) ui.skyStrip.dataset.state = category;
+  if (ui.skyField) ui.skyField.innerHTML = "";
+
+  if (category === "rain" && ui.skyField && typeof document !== "undefined") {
+    for (let i = 0; i < 26; i += 1) {
       const drop = document.createElement("span");
       drop.className = "drop";
       drop.style.left = `${Math.random() * 100}%`;
       drop.style.animationDuration = `${0.6 + Math.random() * 0.6}s`;
       drop.style.animationDelay = `${Math.random() * 1.2}s`;
-      skyField.appendChild(drop);
+      ui.skyField.appendChild(drop);
     }
   }
 
-  if (category === "snow" && skyField && typeof document !== "undefined") {
-    for (let i = 0; i < 22; i++) {
+  if (category === "snow" && ui.skyField && typeof document !== "undefined") {
+    for (let i = 0; i < 22; i += 1) {
       const flake = document.createElement("span");
       flake.className = "flake";
       flake.style.left = `${Math.random() * 100}%`;
       flake.style.animationDuration = `${4 + Math.random() * 3}s`;
       flake.style.animationDelay = `${Math.random() * 3}s`;
-      skyField.appendChild(flake);
+      ui.skyField.appendChild(flake);
     }
   }
 }
 
 function setLoading(isLoading) {
-  const { submitBtn, hint } = getUiElements();
-  if (submitBtn) {
-    submitBtn.disabled = isLoading;
-    const label = submitBtn.querySelector("span");
-    if (label) label.textContent = isLoading ? "consultando…" : "consultar";
+  const ui = getUiElements();
+  if (!ui) return;
+
+  if (ui.submitBtn) {
+    ui.submitBtn.disabled = isLoading;
+    const label = ui.submitBtn.querySelector("span");
+    if (label) {
+      label.textContent = isLoading ? "consultando…" : "consultar";
+    }
   }
-  if (hint) {
-    hint.textContent = isLoading ? "consultando a estação…" : hint.textContent;
+
+  if (ui.hint) {
+    ui.hint.textContent = isLoading ? "consultando a estação…" : lastHintText;
   }
 }
 
 function setStatus(message, tone) {
-  const { statusEl } = getUiElements();
-  if (!statusEl) return;
-  statusEl.textContent = message;
+  const ui = getUiElements();
+  if (!ui || !ui.statusEl) return;
+
+  ui.statusEl.textContent = message || "";
   if (tone) {
-    statusEl.dataset.tone = tone;
+    ui.statusEl.dataset.tone = tone;
   } else {
-    delete statusEl.dataset.tone;
+    delete ui.statusEl.dataset.tone;
   }
 }
 

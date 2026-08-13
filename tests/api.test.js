@@ -4,6 +4,8 @@ describe('Testes Unitários - App de Clima', () => {
   let validateCityName;
   let enforceRequestLimit;
   let fetchJsonWithTimeout;
+  let renderResult;
+  let applySkyState;
 
   const makeElement = (overrides = {}) => ({
     textContent: '',
@@ -49,7 +51,13 @@ describe('Testes Unitários - App de Clima', () => {
               cityInput: makeElement({ value: 'Fortaleza' }),
               lookupSubmit: makeElement({ querySelector: jest.fn(() => ({ textContent: 'consultar' })) }),
               ticket: makeElement({ hidden: true }),
-              skyStrip: makeElement({ dataset: { state: 'idle' }, querySelector: jest.fn(() => ({ innerHTML: '', appendChild: jest.fn() })) }),
+              skyStrip: makeElement({
+                dataset: { state: 'idle' },
+                querySelector: jest.fn(() => ({
+                  innerHTML: '',
+                  appendChild: jest.fn(),
+                })),
+              }),
             };
             elements[id] = presets[id] || makeElement();
           }
@@ -67,6 +75,8 @@ describe('Testes Unitários - App de Clima', () => {
       validateCityName,
       enforceRequestLimit,
       fetchJsonWithTimeout,
+      renderResult,
+      applySkyState,
     } = require('../assets/js/api.js'));
   });
 
@@ -105,14 +115,36 @@ describe('Testes Unitários - App de Clima', () => {
     await expect(geocodeCity('CidadeInexistenteXYZ')).rejects.toThrow('Nenhuma cidade encontrada');
   });
 
-  test('3. Entrada vazia retorna erro de validação', () => {
-    expect(() => validateCityName('   ')).toThrow('Informe o nome da cidade.');
+  test.each(['', '   ', null])('3. Entrada vazia retorna erro de validação: %p', (value) => {
+    expect(() => validateCityName(value)).toThrow('Informe o nome da cidade.');
   });
 
-  test('4. Falha da API gera resposta adequada (timeout ou erro)', async () => {
-    global.fetch.mockRejectedValueOnce(new Error('Falha ao consultar a API.'));
-
-    await expect(fetchJsonWithTimeout('https://api.exemplo.com')).rejects.toThrow('Falha ao consultar a API.');
+  test.each([
+    {
+      name: 'falha da API',
+      mock: () => Promise.reject(new Error('Falha ao consultar a API.')),
+      expected: 'Falha ao consultar a API.',
+      action: () => fetchJsonWithTimeout('https://api.exemplo.com'),
+    },
+    {
+      name: 'timeout da API',
+      mock: () => {
+        const error = new Error('timeout');
+        error.name = 'AbortError';
+        return Promise.reject(error);
+      },
+      expected: 'Tempo limite excedido',
+      action: () => fetchJsonWithTimeout('https://api.exemplo.com', 10),
+    },
+    {
+      name: 'resposta inválida da API',
+      mock: () => Promise.resolve({ ok: true, json: async () => ({ current: null }) }),
+      expected: 'A API não retornou dados atuais.',
+      action: () => fetchWeather(-3.7187, -38.5434),
+    },
+  ])('4. $name', async ({ mock, expected, action }) => {
+    global.fetch.mockImplementationOnce(mock);
+    await expect(action()).rejects.toThrow(expected);
   });
 
   test('5. Excesso de requisições deve ser bloqueado', () => {
@@ -123,20 +155,36 @@ describe('Testes Unitários - App de Clima', () => {
     expect(() => enforceRequestLimit()).toThrow('Limite de requisições excedido');
   });
 
-  test('6. Conexão lenta deve dar timeout', async () => {
-    const abortError = new Error('timeout');
-    abortError.name = 'AbortError';
-    global.fetch.mockRejectedValueOnce(abortError);
+  test('6. Renderiza o resultado do clima corretamente', () => {
+    const place = {
+      name: 'Fortaleza',
+      admin1: 'Ceará',
+      country: 'Brasil',
+      latitude: -3.7187,
+      longitude: -38.5434,
+    };
 
-    await expect(fetchJsonWithTimeout('https://api.exemplo.com', 10)).rejects.toThrow('Tempo limite excedido');
-  });
-
-  test('7. API mudou e quebrou o formato', async () => {
-    global.fetch.mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({ current: null }),
+    renderResult(place, {
+      temperature_2m: 31,
+      apparent_temperature: 33,
+      relative_humidity_2m: 52,
+      wind_speed_10m: 17,
+      weather_code: 2,
     });
 
-    await expect(fetchWeather(-3.7187, -38.5434)).rejects.toThrow('A API não retornou dados atuais.');
+    expect(document.getElementById('cityName').textContent).toBe('Fortaleza');
+    expect(document.getElementById('temperature').textContent).toBe(31);
+    expect(document.getElementById('conditionText').textContent).toBe('Parcialmente nublado');
+    expect(document.getElementById('ticket').hidden).toBe(false);
+  });
+
+  test('7. Aplica o estado visual do céu para chuva', () => {
+    const skyStrip = document.getElementById('skyStrip');
+    const skyField = skyStrip.querySelector('.sky-strip__field');
+
+    applySkyState('rain');
+
+    expect(skyStrip.dataset.state).toBe('rain');
+    expect(skyField.innerHTML).toBe('');
   });
 });
