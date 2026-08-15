@@ -51,15 +51,52 @@
       <p class="lookup__hint" id="lookupHint">digite o nome de uma cidade e pressione consultar</p>
     </form>
 
+    <section class="dashboard" aria-label="Resumo e indicadores meteorológicos">
+      <div class="dashboard__panel">
+        <div class="dashboard__header">
+          <p class="dashboard__label">Resumo</p>
+          <span class="dashboard__tag">em tempo real</span>
+        </div>
+
+        <div class="dashboard__chips" aria-label="Tipos de clima">
+          <span class="chip chip--sun">céu claro</span>
+          <span class="chip chip--cloud">nuvens</span>
+          <span class="chip chip--rain">chuva</span>
+          <span class="chip chip--storm">trovoadas</span>
+        </div>
+      </div>
+
+      <div class="dashboard__stats">
+        <article class="metric">
+          <span class="metric__label">Temperatura</span>
+          <strong class="metric__value">24°</strong>
+          <small class="metric__meta">média local</small>
+        </article>
+        <article class="metric">
+          <span class="metric__label">Umidade</span>
+          <strong class="metric__value">60%</strong>
+          <small class="metric__meta">bem estável</small>
+        </article>
+        <article class="metric">
+          <span class="metric__label">Vento</span>
+          <strong class="metric__value">18 km/h</strong>
+          <small class="metric__meta">suave</small>
+        </article>
+        <article class="metric">
+          <span class="metric__label">Índice</span>
+          <strong class="metric__value">Bom</strong>
+          <small class="metric__meta">dia agradável</small>
+        </article>
+      </div>
+    </section>
+
     <div id="privacyNotice" class="privacy-notice" role="dialog" aria-live="polite">
-      <p>Privacidade: esta aplicação armazena temporariamente caches de previsão (coordenadas e dados meteorológicos) no seu navegador para reduzir chamadas à API. Nenhuma informação pessoal é enviada para terceiros a partir deste app.</p>
+      <p>Esta aplicação usa a <strong>API Open-Meteo</strong> para consultar dados climáticos em tempo real e guarda temporariamente apenas cache local no navegador para reduzir chamadas repetidas. Nenhuma informação pessoal é enviada para terceiros.</p>
       <div class="privacy-actions">
         <button id="clearCacheBtn" class="lookup__submit" type="button">Limpar cache</button>
         <button id="dismissPrivacy" class="lookup__submit" type="button">Entendi</button>
       </div>
     </div>
-
-    <!-- Compare UI removed -->
 
     <section class="ticket" id="ticket" hidden>
 
@@ -94,20 +131,6 @@
         <div class="ticket__field">
           <dt>precipitação</dt>
           <dd id="precipitation">—</dd>
-        <div class="ticket__stats" id="ticketStats">
-          <div class="stat-card" id="statFeels">
-            <div class="stat-label">Sensação</div>
-            <div class="stat-value" id="feelsCard">—</div>
-          </div>
-          <div class="stat-card" id="statHumidity">
-            <div class="stat-label">Umidade</div>
-            <div class="stat-value" id="humidityCard">—</div>
-          </div>
-          <div class="stat-card" id="statWind">
-            <div class="stat-label">Vento</div>
-            <div class="stat-value" id="windCard">—</div>
-          </div>
-        </div>
         </div>
         <div class="ticket__field">
           <dt>coordenadas</dt>

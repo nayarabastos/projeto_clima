@@ -55,6 +55,15 @@ let lastHintText = "digite o nome de uma cidade e pressione consultar";
 const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutos
 const inMemoryStore = new Map();
 
+const ambientAudioState = {
+  enabled: false,
+  currentCategory: null,
+  context: null,
+  masterGain: null,
+  nodes: [],
+  thunderTimer: null,
+};
+
 function getStorage() {
   try {
     if (typeof localStorage !== 'undefined' && localStorage) return localStorage;
@@ -97,6 +106,23 @@ function isFresh(entry, ttl = CACHE_TTL_MS) {
 function safeNumber(value, fallback = 0) {
   const number = Number(value);
   return Number.isFinite(number) ? number : fallback;
+}
+
+function normalizeCurrentWeather(source) {
+  if (!source || typeof source !== 'object') {
+    return null;
+  }
+
+  const normalized = {
+    temperature_2m: safeNumber(source.temperature_2m ?? source.temperature),
+    apparent_temperature: safeNumber(source.apparent_temperature),
+    relative_humidity_2m: safeNumber(source.relative_humidity_2m),
+    precipitation: safeNumber(source.precipitation),
+    wind_speed_10m: safeNumber(source.wind_speed_10m ?? source.windspeed),
+    weather_code: safeNumber(source.weather_code ?? source.weathercode),
+  };
+
+  return normalized;
 }
 
 /**
@@ -238,6 +264,12 @@ if (typeof document !== "undefined") {
               const forecast = await fetchForecast(place.latitude, place.longitude, 5);
               renderForecast(place, forecast);
       } catch (error) {
+        if (typeof document !== "undefined" && document.querySelector) {
+          const dashboard = document.querySelector('.dashboard');
+          if (dashboard) {
+            dashboard.style.display = 'grid';
+          }
+        }
         ticket.hidden = true;
         setStatus(error.message || "Não foi possível obter a previsão. Tente novamente.", "error");
         applySkyState("idle");
@@ -310,34 +342,35 @@ async function fetchWeather(latitude, longitude) {
   const lon = Number(longitude);
   const key = `weather:${lat.toFixed(4)}:${lon.toFixed(4)}`;
   const cached = loadCache(key);
-  if (isFresh(cached)) {
-    return cached.value;
+  if (isFresh(cached) && cached.value && typeof cached.value === 'object') {
+    const hasRequiredFields = ['temperature_2m', 'apparent_temperature', 'relative_humidity_2m', 'precipitation', 'wind_speed_10m', 'weather_code']
+      .every((field) => Object.prototype.hasOwnProperty.call(cached.value, field));
+
+    if (hasRequiredFields) {
+      return cached.value;
+    }
   }
 
   const params = new URLSearchParams({
     latitude: safeNumber(latitude),
     longitude: safeNumber(longitude),
-    current_weather: "true",
+    current: "temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m",
     timezone: "auto",
   });
 
   const url = `${FORECAST_URL}?${params.toString()}`;
   const data = await fetchJsonWithTimeout(url);
 
-  // A Open-Meteo retorna `current_weather` com: temperature, windspeed, winddirection, weathercode, time
   if (!data || (!data.current_weather && !data.current)) {
     throw new Error("A API não retornou dados atuais.");
   }
 
-  // Normalize para o formato usado pelo app
-  const source = data.current_weather || data.current;
-  const current = {
-    temperature_2m: source.temperature ?? source.temperature_2m,
-    apparent_temperature: source.apparent_temperature ?? source.apparent_temperature,
-    relative_humidity_2m: source.relative_humidity_2m ?? source.relative_humidity_2m,
-    wind_speed_10m: source.windspeed ?? source.wind_speed_10m,
-    weather_code: source.weathercode ?? source.weather_code,
-  };
+  const source = data.current || data.current_weather;
+  const current = normalizeCurrentWeather(source);
+
+  if (!current) {
+    throw new Error("A API não retornou dados atuais.");
+  }
 
   saveCache(key, current);
   return current;
@@ -518,12 +551,23 @@ function renderResult(place, current) {
 
   if (ui.ticket) ui.ticket.hidden = false;
 
+  if (typeof document !== "undefined" && document.querySelector) {
+    const dashboard = document.querySelector('.dashboard');
+    if (dashboard) {
+      dashboard.style.display = 'none';
+    }
+  }
+
   lastHintText = "consulta concluída — busque outra cidade quando quiser";
   if (ui.hint) {
     ui.hint.textContent = lastHintText;
   }
 
   applySkyState(codeInfo.category);
+  const ambientProfile = resolveAmbientAudioProfile(codeInfo.category, current.weather_code);
+  if (ambientAudioState.enabled) {
+    startAmbientAudio(ambientProfile);
+  }
 
   // Atualiza os cartões visuais (se existirem)
   if (document.getElementById('feelsCard')) {
@@ -541,6 +585,24 @@ function applySkyState(category) {
   const ui = getUiElements();
   if (!ui) return;
 
+  const palette = {
+    clear: { top: '#4d7fa8', mid: '#2f5d89', bottom: '#15324f', glow: 'rgba(255, 212, 108, 0.78)' },
+    cloud: { top: '#5a6b80', mid: '#3f5267', bottom: '#1a2a3d', glow: 'rgba(200, 214, 225, 0.32)' },
+    rain: { top: '#2a5369', mid: '#22465a', bottom: '#101d2d', glow: 'rgba(158, 184, 203, 0.18)' },
+    snow: { top: '#7c9cb8', mid: '#5a7897', bottom: '#223b53', glow: 'rgba(230, 242, 255, 0.28)' },
+    storm: { top: '#2a2d3c', mid: '#1d2334', bottom: '#0a0d16', glow: 'rgba(106, 122, 150, 0.12)' },
+    idle: { top: '#214875', mid: '#1a2d45', bottom: '#0d1727', glow: 'rgba(255, 214, 128, 0.52)' },
+  };
+
+  const selected = palette[category] || palette.idle;
+  if (document.body) {
+    document.body.style.setProperty('--sky-top', selected.top);
+    document.body.style.setProperty('--sky-mid', selected.mid);
+    document.body.style.setProperty('--sky-bottom', selected.bottom);
+    document.body.style.setProperty('--sky-glow', selected.glow);
+  }
+
+  ambientAudioState.currentCategory = resolveAmbientAudioProfile(category, category === "storm" ? 95 : null);
   if (ui.skyStrip) ui.skyStrip.dataset.state = category;
   if (ui.skyField) ui.skyField.innerHTML = "";
 
@@ -564,6 +626,231 @@ function applySkyState(category) {
       flake.style.animationDelay = `${Math.random() * 3}s`;
       ui.skyField.appendChild(flake);
     }
+  }
+
+  const ambientCategory = category === "idle" ? null : category;
+  if (ambientCategory) {
+    ambientAudioState.currentCategory = ambientCategory;
+    if (ambientAudioState.enabled) {
+      setAmbientAudioEnabled(true);
+    }
+  } else {
+    ambientAudioState.currentCategory = null;
+    stopAmbientAudio();
+  }
+}
+
+function createNoiseBuffer(context) {
+  const length = context.sampleRate * 2;
+  const buffer = context.createBuffer(1, length, context.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < length; i += 1) {
+    data[i] = (Math.random() * 2 - 1) * 0.6;
+  }
+  return buffer;
+}
+
+function stopAmbientAudio() {
+  if (ambientAudioState.thunderTimer) {
+    clearInterval(ambientAudioState.thunderTimer);
+    ambientAudioState.thunderTimer = null;
+  }
+
+  if (!ambientAudioState.context) return;
+  ambientAudioState.nodes.forEach((node) => {
+    try {
+      if (node && typeof node.stop === "function") {
+        node.stop();
+      }
+    } catch (error) {
+      // Ignora paradas repetidas em ambientes de teste.
+    }
+    try {
+      if (node && node.disconnect) {
+        node.disconnect();
+      }
+    } catch (error) {
+      // Ignora descargas já fechadas.
+    }
+  });
+  ambientAudioState.nodes = [];
+
+  if (ambientAudioState.masterGain && ambientAudioState.context) {
+    ambientAudioState.masterGain.gain.setTargetAtTime(0, ambientAudioState.context.currentTime, 0.1);
+  }
+}
+
+function resolveAmbientAudioProfile(category, weatherCode) {
+  const code = Number(weatherCode);
+
+  if (category === "storm") {
+    return code >= 95 ? "storm" : "thunder";
+  }
+
+  return category || "clear";
+}
+
+function createSunnyAudioPattern() {
+  return {
+    mode: "chirp",
+    minFrequency: 1200,
+    maxFrequency: 2400,
+    interval: 1400,
+    duration: 0.16,
+    gain: 0.018,
+  };
+}
+
+function startAmbientAudio(category) {
+  if (!ambientAudioState.enabled) {
+    stopAmbientAudio();
+    return;
+  }
+  if (typeof window === "undefined" || !category) return;
+
+  const AudioCtor = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtor) return;
+
+  if (!ambientAudioState.context) {
+    ambientAudioState.context = new AudioCtor();
+    ambientAudioState.masterGain = ambientAudioState.context.createGain();
+    ambientAudioState.masterGain.gain.value = 0;
+    ambientAudioState.masterGain.connect(ambientAudioState.context.destination);
+  }
+
+  if (ambientAudioState.context.state === "suspended") {
+    ambientAudioState.context.resume().catch(() => {});
+  }
+
+  stopAmbientAudio();
+
+  const context = ambientAudioState.context;
+  const masterGain = ambientAudioState.masterGain;
+  const nodes = [];
+
+  const noise = context.createBufferSource();
+  noise.buffer = createNoiseBuffer(context);
+  noise.loop = true;
+
+  const noiseFilter = context.createBiquadFilter();
+  noiseFilter.type = "lowpass";
+
+  const noiseGain = context.createGain();
+  noiseGain.gain.value = 0.0001;
+
+  noise.connect(noiseFilter);
+  noiseFilter.connect(noiseGain);
+  noiseGain.connect(masterGain);
+  nodes.push(noise, noiseFilter, noiseGain);
+  noise.start();
+
+  const profiles = {
+    clear: { filter: 1200, gain: 0.03, osc: 220, oscGain: 0.012 },
+    cloud: { filter: 900, gain: 0.025, osc: 180, oscGain: 0.008 },
+    rain: { filter: 2600, gain: 0.075, osc: 140, oscGain: 0.015 },
+    snow: { filter: 1800, gain: 0.025, osc: 300, oscGain: 0.01 },
+    thunder: { filter: 2400, gain: 0.09, osc: 90, oscGain: 0.024 },
+    storm: { filter: 2800, gain: 0.12, osc: 80, oscGain: 0.03 },
+  };
+
+  const profile = profiles[category] || profiles.cloud;
+  noiseFilter.frequency.value = profile.filter;
+  noiseGain.gain.setTargetAtTime(profile.gain, context.currentTime, 0.4);
+
+  if (category === "clear") {
+    const sunny = createSunnyAudioPattern();
+    const chirpOsc = context.createOscillator();
+    const chirpGain = context.createGain();
+    chirpOsc.type = "triangle";
+    chirpOsc.frequency.setValueAtTime(sunny.minFrequency, context.currentTime);
+    chirpGain.gain.value = 0.0001;
+    chirpOsc.connect(chirpGain);
+    chirpGain.connect(masterGain);
+    chirpOsc.start();
+    nodes.push(chirpOsc, chirpGain);
+
+    ambientAudioState.thunderTimer = setInterval(() => {
+      if (!ambientAudioState.enabled || !ambientAudioState.context) {
+        return;
+      }
+
+      const burstStart = ambientAudioState.context.currentTime;
+      const chirpFrequency = sunny.minFrequency + Math.random() * (sunny.maxFrequency - sunny.minFrequency);
+
+      chirpOsc.frequency.cancelScheduledValues(burstStart);
+      chirpOsc.frequency.setValueAtTime(chirpFrequency * 0.8, burstStart);
+      chirpOsc.frequency.linearRampToValueAtTime(chirpFrequency, burstStart + sunny.duration * 0.18);
+      chirpOsc.frequency.linearRampToValueAtTime(chirpFrequency * 0.9, burstStart + sunny.duration);
+
+      chirpGain.gain.cancelScheduledValues(burstStart);
+      chirpGain.gain.setValueAtTime(0.0001, burstStart);
+      chirpGain.gain.linearRampToValueAtTime(sunny.gain, burstStart + 0.02);
+      chirpGain.gain.exponentialRampToValueAtTime(0.0001, burstStart + sunny.duration * 1.4);
+    }, sunny.interval);
+  }
+
+  if (category === "rain" || category === "storm") {
+    const osc = context.createOscillator();
+    const oscGain = context.createGain();
+    osc.type = "triangle";
+    osc.frequency.value = profile.osc;
+    oscGain.gain.value = profile.oscGain;
+    osc.connect(oscGain);
+    oscGain.connect(masterGain);
+    osc.start();
+    nodes.push(osc, oscGain);
+  }
+
+  if (category === "storm" || category === "thunder") {
+    const thunderVolume = context.createGain();
+    const thunderOsc = context.createOscillator();
+    const thunderFilter = context.createBiquadFilter();
+    thunderFilter.type = "lowpass";
+    thunderFilter.frequency.value = 1200;
+    thunderOsc.type = "sawtooth";
+    thunderOsc.frequency.value = category === "storm" ? 48 : 58;
+    thunderVolume.gain.value = 0.0001;
+    thunderOsc.connect(thunderFilter);
+    thunderFilter.connect(thunderVolume);
+    thunderVolume.connect(masterGain);
+    thunderOsc.start();
+    nodes.push(thunderOsc, thunderFilter, thunderVolume);
+
+    ambientAudioState.thunderTimer = setInterval(() => {
+      if (!ambientAudioState.enabled || !ambientAudioState.context) {
+        return;
+      }
+
+      const burstStart = ambientAudioState.context.currentTime;
+      const burstLength = category === "storm" ? 0.28 : 0.42;
+      const burstGain = category === "storm" ? 0.18 : 0.22;
+      const randomFrequency = 28 + Math.random() * 50;
+
+      thunderOsc.frequency.setValueAtTime(randomFrequency, burstStart);
+      thunderFilter.frequency.setValueAtTime(900 + Math.random() * 1800, burstStart);
+      thunderVolume.gain.cancelScheduledValues(burstStart);
+      thunderVolume.gain.setValueAtTime(0.0001, burstStart);
+      thunderVolume.gain.linearRampToValueAtTime(burstGain, burstStart + 0.018);
+      thunderVolume.gain.exponentialRampToValueAtTime(0.0001, burstStart + burstLength);
+    }, category === "storm" ? 2800 : 5000);
+  }
+
+  ambientAudioState.nodes = nodes;
+  masterGain.gain.setTargetAtTime(ambientAudioState.enabled ? 0.7 : 0, context.currentTime, 0.4);
+}
+
+function isAmbientAudioEnabled() {
+  return Boolean(ambientAudioState.enabled);
+}
+
+function setAmbientAudioEnabled(value) {
+  ambientAudioState.enabled = Boolean(value);
+  if (!ambientAudioState.enabled) {
+    stopAmbientAudio();
+    return;
+  }
+  if (ambientAudioState.currentCategory) {
+    startAmbientAudio(ambientAudioState.currentCategory);
   }
 }
 
@@ -636,6 +923,11 @@ const exported = {
   clearCache,
   setLoading,
   setStatus,
+  setAmbientAudioEnabled,
+  isAmbientAudioEnabled,
+  startAmbientAudio,
+  stopAmbientAudio,
+  createSunnyAudioPattern,
 };
 
 if (typeof module !== 'undefined' && module.exports) {

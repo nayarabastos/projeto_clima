@@ -6,6 +6,9 @@ describe('Testes Unitários - App de Clima', () => {
   let fetchJsonWithTimeout;
   let renderResult;
   let applySkyState;
+  let setAmbientAudioEnabled;
+  let isAmbientAudioEnabled;
+  let createSunnyAudioPattern;
 
   const makeElement = (overrides = {}) => ({
     textContent: '',
@@ -80,6 +83,9 @@ describe('Testes Unitários - App de Clima', () => {
       fetchJsonWithTimeout,
       renderResult,
       applySkyState,
+      setAmbientAudioEnabled,
+      isAmbientAudioEnabled,
+      createSunnyAudioPattern,
     } = require('../assets/js/api.js'));
   });
 
@@ -183,7 +189,35 @@ describe('Testes Unitários - App de Clima', () => {
     expect(document.getElementById('precipitation').textContent).toBeDefined();
   });
 
-  test('8. Caching evita chamada duplicada', async () => {
+  test('8. A API atual com campos de sensação, umidade e precipitação deve ser lida corretamente', async () => {
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        current: {
+          temperature_2m: 29,
+          apparent_temperature: 31,
+          relative_humidity_2m: 58,
+          precipitation: 2.4,
+          weather_code: 61,
+          wind_speed_10m: 14,
+          time: '2026-08-14T12:00',
+        },
+      }),
+    });
+
+    const weather = await fetchWeather(-3.7187, -38.5434);
+
+    expect(weather).toMatchObject({
+      temperature_2m: 29,
+      apparent_temperature: 31,
+      relative_humidity_2m: 58,
+      precipitation: 2.4,
+      wind_speed_10m: 14,
+      weather_code: 61,
+    });
+  });
+
+  test('9. Caching evita chamada duplicada', async () => {
     global.fetch.mockResolvedValueOnce({
       ok: true,
       json: async () => ({ current_weather: { temperature: 30, windspeed: 5, weathercode: 1 } }),
@@ -249,5 +283,22 @@ describe('Testes Unitários - App de Clima', () => {
 
     expect(skyStrip.dataset.state).toBe('rain');
     expect(skyField.innerHTML).toBe('');
+  });
+
+  test('11. O áudio ambiente pode ser ligado/desligado sem quebrar em ambientes sem Web Audio', () => {
+    expect(() => setAmbientAudioEnabled(true)).not.toThrow();
+    expect(() => setAmbientAudioEnabled(false)).not.toThrow();
+    expect(typeof isAmbientAudioEnabled()).toBe('boolean');
+  });
+
+  test('12. Dias ensolarados usam um padrão de pássaros em vez de ruído contínuo', () => {
+    const pattern = createSunnyAudioPattern();
+
+    expect(pattern).toMatchObject({
+      mode: 'chirp',
+      minFrequency: expect.any(Number),
+      maxFrequency: expect.any(Number),
+      interval: expect.any(Number),
+    });
   });
 });
